@@ -50,6 +50,7 @@ If your preferred server is not listed below, you can adapt the configurations f
 [PKL Language Server](#pkl-language-server)<br>
 [Pylsp](#pylsp)<br>
 [Pyright](#pyright)<br>
+[Ruby LSP](#ruby-lsp)<br>
 [Rust-analyzer](#rust-analyzer)<br>
 [Ruff Server](#ruff-server)<br>
 [Solargraph](#solargraph)<br>
@@ -673,6 +674,28 @@ npm install -g pyright
 ```
 
 **Server Configuration**: [https://microsoft.github.io/pyright/#/configuration](https://microsoft.github.io/pyright/#/configuration)
+
+<a name="ruby-lsp"></a>
+## Ruby LSP
+**Language**: Ruby
+
+**Home Page**: [https://github.com/shopify/ruby-lsp](https://github.com/shopify/ruby-lsp)
+
+Sample code to add the Ruby LSP language server to the LSP plugin:
+```vim
+call LspAddServer([#{name: 'ruby-lsp',
+                 \   filetype: 'ruby',
+                 \   path: 'ruby-lsp',
+                 \   args: [],
+                 \ }])
+```
+
+_Note_: If you are using a Ruby version manager you may need to configure the
+path to use the correct Ruby version. If your version manager provides a command
+to run an executable in the context of the current ruby use that, e.g. `mise x
+-- ruby-lsp`. If it relies on shims to do the same, use the `ruby-lsp` shim,
+e.g. `~/.rbenv/shims/ruby-lsp`. You might also need to install the `ruby-lsp`
+gem for each version.
 
 <a name="ruff-server"/></a>
 ## Ruff Server
