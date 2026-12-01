@@ -691,6 +691,9 @@ call LspAddServer([#{name: 'ruby-lsp',
                  \ }])
 ```
 
+_Important_: Ruby LSP requires the `incrementalSync` option to be enabled.
+See `:help lsp-opt-incrementalSync`.
+
 _Note_: If you are using a Ruby version manager you may need to configure the
 path to use the correct Ruby version. If your version manager provides a command
 to run an executable in the context of the current ruby use that, e.g. `mise x
