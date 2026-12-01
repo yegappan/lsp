@@ -61,7 +61,8 @@ If your preferred server is not listed below, you can adapt the configurations f
 [Vala Language Server](#vala-language-server)<br>
 [Verible](#verible)<br>
 [VHDL Language Server](#vhdl-language-server)<br>
-[Vimscript](#vim-language-server)<br>
+[Vim Language Server](#vim-language-server)<br>
+[Vimls-go](#vimls-go)<br>
 [Volar Server](#volar-server)<br>
 [VSCode CSS Language Server](#vscode-css-lsp)<br>
 [VSCode ESLint Language Server](#vscode-eslint-lsp)<br>
@@ -868,12 +869,12 @@ call LspAddServer([#{name: 'vhdl_ls',
 ```
 
 <a name="vim-language-server"/></a>
-## Vimscript
+## Vim Language Server
 **Language**: Vimscript
 
 **Home Page**: [https://github.com/iamcco/vim-language-server](https://github.com/iamcco/vim-language-server)
 
-Sample code to add the Vimscript language server to the LSP plugin:
+Sample code to add the Vim language server to the LSP plugin:
 ```vim
 call LspAddServer([#{name: 'vimls',
                  \   filetype: 'vim',
@@ -881,6 +882,29 @@ call LspAddServer([#{name: 'vimls',
                  \   args: ['--stdio']
                  \ }])
 ```
+
+_Note_: Vim Language Server does not currently support Vim9 script.
+
+<a name="vimls-go"/></a>
+## Vimls-go
+**Language**: Vimscript
+
+**Home Page**: [https://github.com/neoclide/vimls-go](https://github.com/neoclide/vimls-go)
+
+Sample code to add the Vimls-go language server to the LSP plugin:
+```vim
+call LspAddServer([#{name: 'vimls',
+                 \   filetype: 'vim',
+                 \   path: 'vimls',
+                 \   args: [],
+                 \   initializationOptions: #{
+                 \     runtimepath: globpath(&runtimepath, '', 0, 1),
+                 \     vimVersion: 9.0,
+                 \   }
+                 \ }])
+```
+
+_Note_: Vimls-go supports both legacy and Vim9 script.
 
 <a name="volar-server"/></a>
 ## Volar Server
