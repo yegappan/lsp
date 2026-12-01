@@ -741,6 +741,7 @@ call LspAddServer([#{name: 'solargraph',
 _Note_: Solargraph does not support range formatting, but the current file can be formatted using `:LspFormat`
 
 <a name="svelte-language-server"/></a>
+## Svelte Language Server
 **Language**: [Svelte](https://svelte.dev)
 
 **Home Page**: [https://github.com/sveltejs/language-tools](https://github.com/sveltejs/language-tools)
