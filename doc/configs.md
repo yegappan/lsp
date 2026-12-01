@@ -189,7 +189,7 @@ call LspAddServer([#{name: 'cspell-lsp',
                  \ }])
 ```
 
-_Installation_: 
+_Installation_:
 ```sh
 npm install -g @vlabo/cspell-lsp
 ```
@@ -469,7 +469,7 @@ call LspAddServer([#{name: 'JETLS.jl',
 ```
 
 _Installation_: Clone the [repository](https://github.com/aviatesk/JETLS.jl)
-and run 
+and run
 
 ```sh
 julia -e 'using Pkg; Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="release")'
@@ -480,7 +480,7 @@ _Note_: The language server is in an early state and currently needs ~30
 seconds to start.
 
 <a name="language-server-bitbake"/></a>
-## Language Server Bitbake 
+## Language Server Bitbake
 **Language**: [Bitbake scripts](https://en.wikipedia.org/wiki/BitBake)
 
 **Home Page**: [https://www.npmjs.com/package/language-server-bitbake](https://www.npmjs.com/package/language-server-bitbake)
@@ -627,7 +627,7 @@ call LspAddServer([#{
                  \ }])
 ```
 
-_Note_: The path to the `pkl-lsp.jar` and the 
+_Note_: The path to the `pkl-lsp.jar` and the
 [PKL command-line client](https://pkl-lang.org/main/current/pkl-cli/index.html#installation)
 need to be provided.
 
