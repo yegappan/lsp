@@ -844,7 +844,7 @@ call LspAddServer([#{name: 'valals',
 
 **Home Page**: [https://github.com/chipsalliance/verible](https://github.com/chipsalliance/verible)
 
-Sample code to add the Vimscript language server to the LSP plugin:
+Sample code to add the Verible language server to the LSP plugin:
 ```vim
 call LspAddServer([#{name: 'verible',
                  \   filetype: ['verilog', 'systemverilog'],
