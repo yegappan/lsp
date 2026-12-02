@@ -1859,6 +1859,62 @@ def g:Test_RestartServer()
   delete(logfile)
 enddef
 
+# Returns the line numbers of the diagnostic signs in buffer "bnr"
+def DiagSignLines(bnr: number): list<number>
+  return sign_getplaced(bnr, {group: 'LSPDiag'})[0].signs
+    ->mapnew((_, sign) => sign.lnum)
+enddef
+
+# Stopping a server removes its diagnostics from all the buffers, also from
+# the buffers it is not attached to, without loading them.  The diagnostics of
+# the other servers, and their signs, stay.
+def g:Test_StopServer_RemovesDiagnostics()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  :new Xstub_diag.txt
+  setline(1, ['abc', 'def'])
+  var bnr = bufnr()
+  var unloadedFile = 'Xstub_diag_unloaded.txt'
+  writefile(['abc', 'def'], unloadedFile)
+  var unloadedBnr = bufadd(unloadedFile)
+  var logfile = 'Xstub_stop.log'
+  var lspserver = StartStubServer(logfile)
+  var otherServer = MakeTestLspServer([])
+
+  # The diagnostics of the server for the first line of both buffers, and of
+  # the other server for their second line
+  for [srv, b, line] in [[lspserver, bnr, 0], [lspserver, unloadedBnr, 0],
+			 [otherServer, bnr, 1], [otherServer, unloadedBnr, 1]]
+    var pos = {line: line, character: 0}
+    handlers.ProcessNotif(srv, {method: 'textDocument/publishDiagnostics',
+      params: {uri: util.LspBufnrToUri(b),
+	       diagnostics: [{range: {start: pos, end: pos}, severity: 1,
+			      message: 'diag'}]}})
+  endfor
+  exe $'bunload! {unloadedBnr}'
+  assert_equal([1, 2], DiagSignLines(bnr))
+  assert_equal([1, 2], DiagSignLines(unloadedBnr))
+  assert_equal(2, diag.GetDiagsForBuf(unloadedBnr)->len())
+
+  var job = lspserver.job
+  lspserver.stopServer()
+
+  assert_equal([1], diag.GetDiagsForBuf(bnr)
+    ->mapnew((_, d) => d.range.start.line))
+  assert_equal([2], DiagSignLines(bnr))
+  assert_equal([1], diag.GetDiagsForBuf(unloadedBnr)
+    ->mapnew((_, d) => d.range.start.line))
+  assert_equal([2], DiagSignLines(unloadedBnr))
+  assert_false(unloadedBnr->bufloaded())
+  assert_equal(0, WaitForJobExit(job))
+
+  :%bw!
+  delete(logfile)
+  delete(unloadedFile)
+enddef
+
 # Only here to because the test runner needs it
 def g:StartLangServer(): bool
   return true
