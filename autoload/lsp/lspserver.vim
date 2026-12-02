@@ -427,8 +427,25 @@ def SendResponse(lspserver: dict<any>, request: dict<any>, result: any, error: d
   lspserver.sendMessage(resp)
 enddef
 
+# Returns true if messages can be sent to the LSP server: it is running.  After
+# StopServer() has sent "shutdown", no request and no notification but "exit"
+# may be sent, and StopServer() sends "exit" itself.  The replies to the
+# requests of the server are not sent either.  "what", a description of the
+# message, is traced when it is not sent.
+def CanSend(lspserver: dict<any>, what: string): bool
+  if lspserver.running
+    return true
+  endif
+  lspserver.traceLog($'Not sent to a stopped server {what}')
+  return false
+enddef
+
 # Send a message to LSP server without callback support
 def SendMessage(lspserver: dict<any>, content: dict<any>): void
+  if !CanSend(lspserver, content->json_encode())
+    return
+  endif
+
   var job = lspserver.job
   if job->job_status() != 'run'
     # LSP server has exited
@@ -502,6 +519,10 @@ enddef
 # Send a sync RPC request message to the LSP server and return the received
 # reply.  In case of an error, an empty Dict is returned.
 def Rpc(lspserver: dict<any>, method: string, params: any, opts: dict<any> = {}): dict<any>
+  if !CanSend(lspserver, $'request {method}')
+    return {}
+  endif
+
   var req: dict<any> = {method: method}
 
   # "params": null is invalid, leave it out
@@ -604,6 +625,10 @@ enddef
 # Returns the LSP message id.  This id can be used to cancel the RPC request
 # (if needed).  Returns -1 on error.
 def AsyncRpc(lspserver: dict<any>, method: string, params: any, Cbfunc: func): number
+  if !CanSend(lspserver, $'request {method}')
+    return -1
+  endif
+
   var req = {
     method: method,
     params: params
