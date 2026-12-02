@@ -50,6 +50,7 @@ If your preferred server is not listed below, you can adapt the configurations f
 [PKL Language Server](#pkl-language-server)<br>
 [Pylsp](#pylsp)<br>
 [Pyright](#pyright)<br>
+[Ruby LSP](#ruby-lsp)<br>
 [Rust-analyzer](#rust-analyzer)<br>
 [Ruff Server](#ruff-server)<br>
 [Solargraph](#solargraph)<br>
@@ -60,7 +61,8 @@ If your preferred server is not listed below, you can adapt the configurations f
 [Vala Language Server](#vala-language-server)<br>
 [Verible](#verible)<br>
 [VHDL Language Server](#vhdl-language-server)<br>
-[Vimscript](#vim-language-server)<br>
+[Vim Language Server](#vim-language-server)<br>
+[Vimls-go](#vimls-go)<br>
 [Volar Server](#volar-server)<br>
 [VSCode CSS Language Server](#vscode-css-lsp)<br>
 [VSCode ESLint Language Server](#vscode-eslint-lsp)<br>
@@ -189,7 +191,7 @@ call LspAddServer([#{name: 'cspell-lsp',
                  \ }])
 ```
 
-_Installation_: 
+_Installation_:
 ```sh
 npm install -g @vlabo/cspell-lsp
 ```
@@ -469,7 +471,7 @@ call LspAddServer([#{name: 'JETLS.jl',
 ```
 
 _Installation_: Clone the [repository](https://github.com/aviatesk/JETLS.jl)
-and run 
+and run
 
 ```sh
 julia -e 'using Pkg; Pkg.Apps.add(; url="https://github.com/aviatesk/JETLS.jl", rev="release")'
@@ -480,7 +482,7 @@ _Note_: The language server is in an early state and currently needs ~30
 seconds to start.
 
 <a name="language-server-bitbake"/></a>
-## Language Server Bitbake 
+## Language Server Bitbake
 **Language**: [Bitbake scripts](https://en.wikipedia.org/wiki/BitBake)
 
 **Home Page**: [https://www.npmjs.com/package/language-server-bitbake](https://www.npmjs.com/package/language-server-bitbake)
@@ -627,7 +629,7 @@ call LspAddServer([#{
                  \ }])
 ```
 
-_Note_: The path to the `pkl-lsp.jar` and the 
+_Note_: The path to the `pkl-lsp.jar` and the
 [PKL command-line client](https://pkl-lang.org/main/current/pkl-cli/index.html#installation)
 need to be provided.
 
@@ -673,6 +675,31 @@ npm install -g pyright
 ```
 
 **Server Configuration**: [https://microsoft.github.io/pyright/#/configuration](https://microsoft.github.io/pyright/#/configuration)
+
+<a name="ruby-lsp"></a>
+## Ruby LSP
+**Language**: Ruby
+
+**Home Page**: [https://github.com/shopify/ruby-lsp](https://github.com/shopify/ruby-lsp)
+
+Sample code to add the Ruby LSP language server to the LSP plugin:
+```vim
+call LspAddServer([#{name: 'ruby-lsp',
+                 \   filetype: 'ruby',
+                 \   path: 'ruby-lsp',
+                 \   args: [],
+                 \ }])
+```
+
+_Important_: Ruby LSP requires the `incrementalSync` option to be enabled.
+See `:help lsp-opt-incrementalSync`.
+
+_Note_: If you are using a Ruby version manager you may need to configure the
+path to use the correct Ruby version. If your version manager provides a command
+to run an executable in the context of the current ruby use that, e.g. `mise x
+-- ruby-lsp`. If it relies on shims to do the same, use the `ruby-lsp` shim,
+e.g. `~/.rbenv/shims/ruby-lsp`. You might also need to install the `ruby-lsp`
+gem for each version.
 
 <a name="ruff-server"/></a>
 ## Ruff Server
@@ -741,6 +768,7 @@ call LspAddServer([#{name: 'solargraph',
 _Note_: Solargraph does not support range formatting, but the current file can be formatted using `:LspFormat`
 
 <a name="svelte-language-server"/></a>
+## Svelte Language Server
 **Language**: [Svelte](https://svelte.dev)
 
 **Home Page**: [https://github.com/sveltejs/language-tools](https://github.com/sveltejs/language-tools)
@@ -820,7 +848,7 @@ call LspAddServer([#{name: 'valals',
 
 **Home Page**: [https://github.com/chipsalliance/verible](https://github.com/chipsalliance/verible)
 
-Sample code to add the Vimscript language server to the LSP plugin:
+Sample code to add the Verible language server to the LSP plugin:
 ```vim
 call LspAddServer([#{name: 'verible',
                  \   filetype: ['verilog', 'systemverilog'],
@@ -844,12 +872,12 @@ call LspAddServer([#{name: 'vhdl_ls',
 ```
 
 <a name="vim-language-server"/></a>
-## Vimscript
+## Vim Language Server
 **Language**: Vimscript
 
 **Home Page**: [https://github.com/iamcco/vim-language-server](https://github.com/iamcco/vim-language-server)
 
-Sample code to add the Vimscript language server to the LSP plugin:
+Sample code to add the Vim language server to the LSP plugin:
 ```vim
 call LspAddServer([#{name: 'vimls',
                  \   filetype: 'vim',
@@ -857,6 +885,29 @@ call LspAddServer([#{name: 'vimls',
                  \   args: ['--stdio']
                  \ }])
 ```
+
+_Note_: Vim Language Server does not currently support Vim9 script.
+
+<a name="vimls-go"/></a>
+## Vimls-go
+**Language**: Vimscript
+
+**Home Page**: [https://github.com/neoclide/vimls-go](https://github.com/neoclide/vimls-go)
+
+Sample code to add the Vimls-go language server to the LSP plugin:
+```vim
+call LspAddServer([#{name: 'vimls',
+                 \   filetype: 'vim',
+                 \   path: 'vimls',
+                 \   args: [],
+                 \   initializationOptions: #{
+                 \     runtimepath: globpath(&runtimepath, '', 0, 1),
+                 \     vimVersion: 9.0,
+                 \   }
+                 \ }])
+```
+
+_Note_: Vimls-go supports both legacy and Vim9 script.
 
 <a name="volar-server"/></a>
 ## Volar Server
