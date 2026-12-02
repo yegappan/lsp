@@ -796,9 +796,12 @@ export def RemoveFile(bnr: number): void
     if lspserver.running
       lspserver.textdocDidClose(bnr)
     endif
-    diag.DiagRemoveFile(bnr)
     buf.BufLspServerRemove(bnr, lspserver)
   endfor
+  if hadAttachedServers
+    # Of all the servers, as all of them are detached
+    diag.DiagRemoveFile(bnr)
+  endif
 
   if hadAttachedServers && hasLspDetachedAutocmd
     # User autocommands allow only one match pattern; provide detach details
