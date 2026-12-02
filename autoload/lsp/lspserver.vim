@@ -364,6 +364,9 @@ def StopServer(lspserver: dict<any>, StoppedCb: func = null_function): number
   lspserver.pendingPullBufnrs = {}
   lspserver.running = false
   lspserver.ready = false
+
+  # Its diagnostics would not be updated anymore
+  diag.DiagRemoveServer(lspserver.id)
   return 0
 enddef
 
