@@ -1859,6 +1859,235 @@ def g:Test_RestartServer()
   delete(logfile)
 enddef
 
+# The messages the stub language server sends before its reply to "shutdown"
+# (see LateMessageBuffers())
+const LATE_MSGFILE = 'Xstub_late_msgs.json'
+
+# Create a loaded buffer and a buffer that is not loaded, and make the stub
+# language server started with "--send-on-shutdown LATE_MSGFILE" send
+# diagnostics for both of them and a "workspace/applyEdit" request for the
+# loaded one.  Returns the numbers of the two buffers.
+def LateMessageBuffers(): list<number>
+  :new Xstub_late.txt
+  setline(1, 'abc')
+  var bnr = bufnr()
+  var unloadedBnr = bufadd('Xstub_unloaded.txt')
+
+  var range = {start: {line: 0, character: 0}, end: {line: 0, character: 0}}
+  var msgs: list<dict<any>> = []
+  for b in [bnr, unloadedBnr]
+    msgs->add({method: 'textDocument/publishDiagnostics',
+	       params: {uri: util.LspBufnrToUri(b),
+			diagnostics: [{range: range, severity: 1,
+				       message: 'late'}]}})
+  endfor
+  msgs->add({id: 'late-edit', method: 'workspace/applyEdit',
+	     params: {edit: {changes: {
+	       [util.LspBufnrToUri(bnr)]: [{range: range, newText: 'late '}]}}}})
+  writefile(msgs->mapnew((_, msg) => msg->json_encode()), LATE_MSGFILE)
+
+  return [bnr, unloadedBnr]
+enddef
+
+# Assert that the messages of LateMessageBuffers() were ignored: no
+# diagnostics, the buffer that is not loaded is still not loaded, the edit is
+# not applied, and the request got an error reply.
+def AssertLateMessagesIgnored(bnr: number, unloadedBnr: number,
+			      logfile: string)
+  assert_equal([], diag.GetDiagsForBuf(bnr))
+  assert_equal([], diag.GetDiagsForBuf(unloadedBnr))
+  assert_false(unloadedBnr->bufloaded())
+  assert_equal(['abc'], bnr->getbufline(1, '$'))
+
+  # Only the request of the server has a String id
+  var replies = logfile->readfile()
+    ->map((_, line) => line->json_decode())
+    ->filter((_, msg) => msg->get('id', 0)->type() == v:t_string)
+  assert_equal([-32803],
+	       replies->mapnew((_, msg) => msg->get('error', {})->get('code', 0)))
+enddef
+
+# The messages that a server sends after it was asked to stop are ignored
+def g:Test_StopServer_IgnoresLateMessages()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var [bnr, unloadedBnr] = LateMessageBuffers()
+  var logfile = 'Xstub_late.log'
+  var lspserver = StartStubServer(logfile, ['--send-on-shutdown', LATE_MSGFILE])
+  var job = lspserver.job
+
+  :messages clear
+  lspserver.stopServer()
+  assert_equal(0, WaitForJobExit(job))
+  sleep 50m
+
+  AssertLateMessagesIgnored(bnr, unloadedBnr, logfile)
+  assert_notmatch('Warn:\|Error:', execute('messages'))
+
+  :%bw!
+  delete(logfile)
+  delete(LATE_MSGFILE)
+enddef
+
+# ":LspServer stop" removes the diagnostics of the buffers it detaches from the
+# server, with their signs and text properties, without loading a buffer that
+# is not loaded.  The server cannot clear them: its messages are ignored.
+def g:Test_StopServer_RemovesDiagsOfDetachedBuffers()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var logfile = 'Xstub_detach.log'
+  delete(logfile)
+  g:LspAddServer([{
+    name: 'stubdetach',
+    filetype: 'lspstubdetach',
+    path: exepath('python3'),
+    args: ['stub_lspserver.py', logfile]
+  }])
+
+  var unloadedFile = 'Xstub_detach_unloaded.txt'
+  writefile(['abc'], unloadedFile)
+  exe $'new {unloadedFile}'
+  setlocal filetype=lspstubdetach
+  var unloadedBnr = bufnr()
+  :new Xstub_detach.txt
+  setline(1, 'abc')
+  setlocal filetype=lspstubdetach
+  var bnr = bufnr()
+  var lspserver = lsp.Server()
+  assert_true(lspserver.ready)
+
+  var range = {start: {line: 0, character: 0}, end: {line: 0, character: 3}}
+  for b in [bnr, unloadedBnr]
+    handlers.ProcessNotif(lspserver, {method: 'textDocument/publishDiagnostics',
+      params: {uri: util.LspBufnrToUri(b),
+	       diagnostics: [{range: range, severity: 1, message: 'diag'}]}})
+  endfor
+  exe $'bunload! {unloadedBnr}'
+  assert_equal(1, sign_getplaced(bnr, {group: 'LSPDiag'})[0].signs->len())
+  assert_equal(1, sign_getplaced(unloadedBnr, {group: 'LSPDiag'})[0].signs->len())
+  assert_notequal([], prop_list(1))
+
+  var job = lspserver.job
+  :LspServer stop
+
+  for b in [bnr, unloadedBnr]
+    assert_equal([], diag.GetDiagsForBuf(b))
+    assert_equal([], sign_getplaced(b, {group: 'LSPDiag'})[0].signs)
+  endfor
+  assert_equal([], prop_list(1))
+  assert_false(unloadedBnr->bufloaded())
+  assert_equal(0, WaitForJobExit(job))
+
+  :%bw!
+  delete(logfile)
+  delete(unloadedFile)
+enddef
+
+# The messages of a server that was started again before it exited are
+# ignored
+def g:Test_StartServer_IgnoresMessagesOfOldJob()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var [bnr, unloadedBnr] = LateMessageBuffers()
+  var logfile = 'Xstub_late.log'
+  var lspserver = StartStubServer(logfile, ['--send-on-shutdown', LATE_MSGFILE])
+  var job = lspserver.job
+
+  :messages clear
+  lspserver.stopServer()
+  lspserver.startServer(bnr)
+  assert_true(lspserver.ready)
+  assert_notequal(job, lspserver.job)
+  assert_equal(0, WaitForJobExit(job))
+  sleep 50m
+
+  AssertLateMessagesIgnored(bnr, unloadedBnr, logfile)
+  assert_notmatch('Warn:\|Error:', execute('messages'))
+
+  job = lspserver.job
+  lspserver.stopServer()
+  assert_equal(0, WaitForJobExit(job))
+
+  :%bw!
+  delete(logfile)
+  delete(LATE_MSGFILE)
+enddef
+
+# The reply to a request that arrives after the server was asked to stop is
+# ignored
+def g:Test_StopServer_IgnoresLateReply()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var logfile = 'Xstub_late.log'
+  var lspserver = StartStubServer(logfile)
+  var job = lspserver.job
+  var errors: list<dict<any>> = []
+
+  :messages clear
+  # A real asynchronous request: the stub language server replies with an
+  # error after stopServer() is called
+  g:LSPTest = false
+  try
+    lspserver.rpc_a('textDocument/hover', {}, (_, reply, error) => {
+      errors->add(error)
+    })
+    lspserver.stopServer()
+    assert_equal(0, WaitForJobExit(job))
+    sleep 50m
+  finally
+    g:LSPTest = true
+  endtry
+
+  assert_equal([], errors)
+  assert_notmatch('Warn:\|Error:', execute('messages'))
+
+  delete(logfile)
+enddef
+
+# ":LspServer restart" ignores the messages of the old server
+def g:Test_RestartServer_IgnoresLateMessages()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var [bnr, unloadedBnr] = LateMessageBuffers()
+  var logfile = 'Xstub_late.log'
+  delete(logfile)
+  g:LspAddServer([{
+    name: 'stublate',
+    filetype: 'lspstublate',
+    path: exepath('python3'),
+    args: ['stub_lspserver.py', logfile, '--send-on-shutdown', LATE_MSGFILE]
+  }])
+  setlocal filetype=lspstublate
+  var job = lsp.Server().job
+
+  :messages clear
+  :LspServer restart
+  assert_equal(0, WaitForJobExit(job))
+  g:WaitForAssert(() => assert_true(lsp.Server()->get('ready', false)))
+  sleep 50m
+
+  AssertLateMessagesIgnored(bnr, unloadedBnr, logfile)
+  assert_notmatch('Warn:\|Error:', execute('messages'))
+
+  job = lsp.Server().job
+  :LspServer stop
+  assert_equal(0, WaitForJobExit(job))
+
+  :%bw!
+  delete(logfile)
+  delete(LATE_MSGFILE)
+enddef
+
 # Only here to because the test runner needs it
 def g:StartLangServer(): bool
   return true

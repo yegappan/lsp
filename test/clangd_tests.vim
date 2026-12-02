@@ -2370,9 +2370,12 @@ def g:Test_LspDiagsUpdated_Autocmd()
   setline(3, '    return;')
   redraw!
   g:WaitForDiags(0)
+  assert_equal(2, g:LspAutoCmd)
+
+  # Removing the diagnostics of the buffer is an update too
   :%bw!
   autocmd_delete([{event: 'User', pattern: 'LspDiagsUpdated'}])
-  assert_equal(2, g:LspAutoCmd)
+  assert_equal(3, g:LspAutoCmd)
 enddef
 
 # Test custom notification handlers

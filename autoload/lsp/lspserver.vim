@@ -31,6 +31,7 @@ import './buffer.vim' as buf
 
 const DIAG_PULL_DEBOUNCE_MSEC = 200
 const LSP_ERROR_SERVER_CANCELLED = -32802
+const LSP_ERROR_REQUEST_FAILED = -32803
 
 # Time limits for stopping a language server
 
@@ -43,9 +44,38 @@ const STOP_EXIT_GRACE_MSEC = 100
 # Wait after "exit" before killing the server
 const STOP_KILL_TIMEOUT_MSEC = 2000
 
+# Returns true if the messages from the job "job" of the LSP server are
+# ignored: the server was asked to stop, or "job" is an old job replaced by a
+# new one.  Handling them could e.g. bring back the diagnostics of the buffers
+# removed from the server, or apply its edits.
+def IgnoreMessagesFrom(lspserver: dict<any>, job: job): bool
+  return lspserver.stopRequested || job != lspserver.job
+enddef
+
+# Trace the ignored message "msg" received on the channel "chan" (see
+# IgnoreMessagesFrom()), and reply with an error if it is a request.
+def ReplyToIgnoredMessage(lspserver: dict<any>, chan: channel, msg: any)
+  lspserver.traceLog($'Ignored message from a stopped server {msg->json_encode()}')
+
+  if msg->type() != v:t_dict || !msg->has_key('method') || !msg->has_key('id')
+      || chan->ch_info()->get('in_status', '') != 'open'
+    # Not a request, or stdin is closed (see StopJob())
+    return
+  endif
+
+  SendToJob(chan->ch_getjob(), {jsonrpc: '2.0', id: msg.id,
+    error: {code: LSP_ERROR_REQUEST_FAILED,
+	    message: 'The language server is being stopped'}})
+enddef
+
 # LSP server standard output handler
 # LSP responses from server handled by channel job in LSP mode
 def Output_cb(lspserver: dict<any>, chan: channel, msg: any): void
+  if IgnoreMessagesFrom(lspserver, chan->ch_getjob())
+    ReplyToIgnoredMessage(lspserver, chan, msg)
+    return
+  endif
+
   if lspserver.debug
     if msg->has_key('id')
       lspserver.traceLog($'Got request {msg->json_encode()}')
@@ -129,11 +159,13 @@ def StartServer(lspserver: dict<any>, bnr: number): number
     util.ErrMsg($'Failed to start LSP server {lspserver.path}')
     return 1
   endif
+  # Set now: the messages of the old job (if any) received while waiting are
+  # ignored (see IgnoreMessagesFrom())
+  lspserver.job = job
 
   # wait a little for the LSP server to start
   sleep 10m
 
-  lspserver.job = job
   lspserver.running = true
 
   lspserver.initServer(bnr)
@@ -434,17 +466,22 @@ def SendMessage(lspserver: dict<any>, content: dict<any>): void
     # LSP server has exited
     return
   endif
-  if content->has_key('id') && content.id->type() == v:t_string
-    SendRawMessage(job, content)
-  else
-    job->ch_sendexpr(content)
-  endif
+  SendToJob(job, content)
   if lspserver.debug
     if content->has_key('id')
       lspserver.traceLog($'Sent response {content->json_encode()}')
     else
       lspserver.traceLog($'Sent notification {content->json_encode()}')
     endif
+  endif
+enddef
+
+# Send the message "content" to the LSP server job "job"
+def SendToJob(job: job, content: dict<any>)
+  if content->has_key('id') && content.id->type() == v:t_string
+    SendRawMessage(job, content)
+  else
+    job->ch_sendexpr(content)
   endif
 enddef
 
@@ -547,8 +584,14 @@ def Rpc(lspserver: dict<any>, method: string, params: any, opts: dict<any> = {})
   return {}
 enddef
 
-# LSP server asynchronous RPC callback
-def AsyncRpcCb(lspserver: dict<any>, method: string, RpcCb: func, chan: channel, reply: dict<any>)
+# LSP server asynchronous RPC callback for a request sent to the job "job"
+def AsyncRpcCb(lspserver: dict<any>, job: job, method: string, RpcCb: func,
+	       chan: channel, reply: dict<any>)
+  if IgnoreMessagesFrom(lspserver, job)
+    lspserver.traceLog($'Ignored response from a stopped server {reply->json_encode()}')
+    return
+  endif
+
   if lspserver.debug
     lspserver.traceLog($'Got response {reply->json_encode()}')
   endif
@@ -616,7 +659,7 @@ def AsyncRpc(lspserver: dict<any>, method: string, params: any, Cbfunc: func): n
   endif
 
   # Do the asynchronous RPC call
-  var Fn = function('AsyncRpcCb', [lspserver, method, Cbfunc])
+  var Fn = function('AsyncRpcCb', [lspserver, job, method, Cbfunc])
 
   var reply: dict<any>
   if get(g:, 'LSPTest')
