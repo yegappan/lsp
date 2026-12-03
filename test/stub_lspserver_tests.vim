@@ -1859,6 +1859,37 @@ def g:Test_RestartServer()
   delete(logfile)
 enddef
 
+# After "shutdown", no request and no notification but "exit" is sent to a
+# server
+def g:Test_StopServer_NothingSentAfterShutdown()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var logfile = 'Xstub_stop.log'
+  var lspserver = StartStubServer(logfile)
+  var job = lspserver.job
+
+  :messages clear
+  lspserver.stopServer()
+  lspserver.sendNotification('workspace/didChangeConfiguration',
+			     {settings: {}})
+  assert_equal(-1, lspserver.rpc_a('workspace/symbol', {query: ''},
+				   (_, reply, error) => {
+				     assert_report('Unexpected reply')
+				   }))
+  assert_equal({}, lspserver.rpc('workspace/symbol', {query: ''}))
+  assert_equal(0, WaitForJobExit(job))
+  sleep 50m
+
+  assert_notmatch('Warn:\|Error:', execute('messages'))
+  var methods = logfile->readfile()
+    ->map((_, line) => line->json_decode()->get('method', ''))
+  assert_equal(['shutdown', 'exit'], methods[methods->index('shutdown') :])
+
+  delete(logfile)
+enddef
+
 # Only here to because the test runner needs it
 def g:StartLangServer(): bool
   return true
