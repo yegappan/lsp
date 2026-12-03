@@ -263,6 +263,19 @@ def RemoveDiagVisualsForBuffer(bnr: number, all: bool = false)
   endif
 enddef
 
+# Returns the signs of the diagnostics "diags" of buffer "bnr", for
+# sign_placelist()
+def DiagSigns(bnr: number, diags: list<dict<any>>): list<dict<any>>
+  # TODO: prioritize most important severity if there are multiple
+  # diagnostics from the same line
+  return diags->mapnew((_, diag) => {
+    const d_severity = diag->get('severity', 1)
+    return {id: 0, buffer: bnr, group: 'LSPDiag',
+	    lnum: diag.range.start.line + 1,
+	    name: DiagSevToSignName(d_severity), priority: 10 - d_severity}
+  })
+enddef
+
 # Refresh the placed diagnostics in buffer "bnr"
 # This inline signs, inline props, and virtual text diagnostics
 export def DiagsRefresh(bnr: number, all: bool = false)
@@ -304,21 +317,13 @@ export def DiagsRefresh(bnr: number, all: bool = false)
     diag_wrap = lspOpts.diagVirtualTextWrap
   endif
 
-  var signs: list<dict<any>> = []
   var inlineHLprops: list<list<list<number>>> = [[], [], [], [], []]
   for diag in diags
-    # TODO: prioritize most important severity if there are multiple
-    # diagnostics from the same line
     var d_range = diag.range
     var d_start = d_range.start
     var d_end = d_range.end
     var lnum = d_start.line + 1
     const d_severity = diag->get('severity', 1)
-    if lspOpts.showDiagWithSign
-      signs->add({id: 0, buffer: bnr, group: 'LSPDiag',
-		  lnum: lnum, name: DiagSevToSignName(d_severity),
-		  priority: 10 - d_severity})
-    endif
 
     try
       if lspOpts.highlightDiagInline
@@ -370,7 +375,7 @@ export def DiagsRefresh(bnr: number, all: bool = false)
   endif
 
   if lspOpts.showDiagWithSign
-    signs->sign_placelist()
+    DiagSigns(bnr, diags)->sign_placelist()
   endif
 enddef
 
@@ -428,6 +433,61 @@ export def ProcessNewDiags(bnr: number)
   endif
 
   DiagsRefresh(bnr)
+enddef
+
+# Returns the diagnostics of all the language servers in "serverDiags" (the
+# "serverDiagnostics" of a buffer in diagsMap), sorted
+def JoinServerDiags(serverDiags: dict<dict<list<any>>>): list<dict<any>>
+  var joinedServerDiags: list<dict<any>> = []
+  for kndDiags in serverDiags->values()
+    # De-duplicate diagnostics across push and pull for each server
+    var dedupedServerDiags = []
+    for diags in kndDiags->values()
+      dedupedServerDiags->extend(diags)
+    endfor
+    dedupedServerDiags = DeduplicateDiags(dedupedServerDiags)
+
+    joinedServerDiags->extend(dedupedServerDiags)
+  endfor
+
+  return SortDiags(joinedServerDiags)
+enddef
+
+# Remove the diagnostics of the language server with id "serverId" from all
+# the buffers, also from the buffers it is not attached to.  A buffer that is
+# not loaded is not loaded for this: only its signs are updated.
+export def DiagRemoveServer(serverId: number)
+  var bnrs: list<number> = []
+  for [key, bufDiags] in diagsMap->items()
+    if !bufDiags.serverDiagnostics->has_key(serverId)
+      continue
+    endif
+    bufDiags.serverDiagnostics->remove(serverId)
+    if bufDiags.serverDiagnosticsByLnum->has_key(serverId)
+      bufDiags.serverDiagnosticsByLnum->remove(serverId)
+    endif
+    # The entry stays, even without diagnostics, for ProcessNewDiags() to
+    # remove the signs and the text properties
+    bufDiags.sortedDiagnostics = JoinServerDiags(bufDiags.serverDiagnostics)
+    bnrs->add(key->str2nr())
+  endfor
+
+  for bnr in bnrs
+    if bnr->bufloaded()
+      ProcessNewDiags(bnr)
+    else
+      # Only the signs stay when a buffer is unloaded, not the text properties
+      sign_unplace('LSPDiag', {buffer: bnr})
+      var lspOpts = opt.lspOptions
+      if lspOpts.autoHighlightDiags && lspOpts.showDiagWithSign
+	DiagSigns(bnr, diagsMap[bnr].sortedDiagnostics)->sign_placelist()
+      endif
+    endif
+  endfor
+
+  if !bnrs->empty() && exists('#User#LspDiagsUpdated')
+    :doautocmd <nomodeline> User LspDiagsUpdated
+  endif
 enddef
 
 # process a diagnostic notification message from the LSP server
@@ -506,22 +566,8 @@ export def DiagNotification(lspserver: dict<any>, uri: string, diags_arg: list<d
       diagsMap[bnr].serverDiagnosticsByLnum : {}
   serverDiagsByLnum[serverId] = diagsByLnum
 
-  var joinedServerDiags: list<dict<any>> = []
-  for kndDiags in serverDiags->values()
-    # De-duplicate diagnostics across push and pull for each server
-    var dedupedServerDiags = []
-    for diags in kndDiags->values()
-      dedupedServerDiags->extend(diags)
-    endfor
-    dedupedServerDiags = DeduplicateDiags(dedupedServerDiags)
-
-    joinedServerDiags->extend(dedupedServerDiags)
-  endfor
-
-  var sortedDiags = SortDiags(joinedServerDiags)
-
   diagsMap[bnr] = {
-    sortedDiagnostics: sortedDiags,
+    sortedDiagnostics: JoinServerDiags(serverDiags),
     serverDiagnosticsByLnum: serverDiagsByLnum,
     serverDiagnostics: serverDiags
   }
