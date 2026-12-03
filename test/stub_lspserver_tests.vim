@@ -1859,6 +1859,264 @@ def g:Test_RestartServer()
   delete(logfile)
 enddef
 
+# The messages the stub language server received: the method, followed by the
+# file name for a text document
+def StubServerLog(logfile: string): list<string>
+  return logfile->readfile()->map((_, line) => {
+    var msg = line->json_decode()
+    var uri = msg->get('params', {})->get('textDocument', {})->get('uri', '')
+    return uri->empty() ? msg.method
+			: $'{msg.method} {uri->fnamemodify(':t')}'
+  })
+enddef
+
+# ":LspServer stop" detaches the buffers of the stopped language server, also
+# the ones with another file type, and ":LspServer start" attaches the buffers
+# of all its file types, also the ones loaded meanwhile
+def g:Test_StopServer_BuffersOfOtherFiletype()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var logfile = 'Xstub_stopft.log'
+  delete(logfile)
+
+  g:LspAddServer([{
+    name: 'stubstopft',
+    filetype: ['Xstopfta', 'Xstopftb'],
+    path: exepath('python3'),
+    args: ['stub_lspserver.py', logfile, '--sync']
+  }])
+
+  :new Xstub_stopftb.txt
+  setlocal filetype=Xstopftb
+  :new Xstub_stopfta.txt
+  setlocal filetype=Xstopfta
+
+  var lspserver = lsp.Server()
+  assert_true(lspserver.ready)
+  var job = lspserver.job
+
+  :messages clear
+  :LspServer stop
+
+  assert_equal([], buf.BufGetServerBufnrs(lspserver))
+  assert_equal(0, WaitForJobExit(job))
+  assert_notmatch('Warn:\|Error:', execute('messages'))
+
+  # The buffers are closed in any order
+  var log = StubServerLog(logfile)
+  assert_equal(['textDocument/didClose Xstub_stopfta.txt',
+		'textDocument/didClose Xstub_stopftb.txt'],
+	       log->remove(4, 5)->sort())
+  assert_equal(['initialize', 'initialized',
+		'textDocument/didOpen Xstub_stopftb.txt',
+		'textDocument/didOpen Xstub_stopfta.txt',
+		'shutdown', 'exit'], log)
+
+  # Started from a buffer with the other file type
+  delete(logfile)
+  :new Xstub_stopftb2.txt
+  setlocal filetype=Xstopftb
+  assert_equal([], buf.BufGetServerBufnrs(lspserver))
+  :LspServer start
+  g:WaitForAssert(() => assert_true(lspserver.ready))
+  assert_equal(3, buf.BufGetServerBufnrs(lspserver)->len())
+  # The buffers are opened in any order
+  assert_equal(['initialize', 'initialized',
+		'textDocument/didOpen Xstub_stopfta.txt',
+		'textDocument/didOpen Xstub_stopftb.txt',
+		'textDocument/didOpen Xstub_stopftb2.txt'],
+	       StubServerLog(logfile)->sort())
+
+  job = lspserver.job
+  :LspServer stop
+  WaitForJobExit(job)
+
+  :%bw!
+  delete(logfile)
+enddef
+
+# ":LspServer stop" keeps the other language servers of the buffers with the
+# same file type
+def g:Test_StopServer_KeepsOtherServers()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var logfile = 'Xstub_stopother.log'
+  var otherlogfile = 'Xstub_stopother2.log'
+  delete(logfile)
+  delete(otherlogfile)
+  mkdir('Xstubdir', 'R')
+  writefile([], 'Xstubdir/Xstub_marker')
+
+  g:LspAddServer([{
+    name: 'stubstopother',
+    filetype: 'Xstopother',
+    path: exepath('python3'),
+    args: ['stub_lspserver.py', logfile, '--sync']
+  }, {
+    name: 'stubstopother2',
+    filetype: 'Xstopother',
+    path: exepath('python3'),
+    args: ['stub_lspserver.py', otherlogfile, '--sync'],
+    runIfSearch: ['Xstub_marker']
+  }])
+
+  # Only the second buffer has the second server
+  :new Xstubdir/Xstub_stopother2.txt
+  setlocal filetype=Xstopother
+  var bnr2 = bufnr()
+  :new Xstub_stopother.txt
+  setlocal filetype=Xstopother
+
+  assert_equal(['stubstopother', 'stubstopother2'],
+	       buf.BufLspServersGet(bnr2)->mapnew((_, srv) => srv.name))
+  var job = lsp.Server().job
+
+  :messages clear
+  :LspServer stop
+
+  assert_equal(0, WaitForJobExit(job))
+  assert_notmatch('Warn:\|Error:', execute('messages'))
+
+  assert_equal(['stubstopother2'],
+	       buf.BufLspServersGet(bnr2)->mapnew((_, srv) => srv.name))
+  var otherserver = buf.BufLspServersGet(bnr2)[0]
+  assert_true(otherserver.running)
+  assert_equal(['initialize', 'initialized',
+		'textDocument/didOpen Xstub_stopother2.txt',
+		'textDocument/didClose Xstub_stopother2.txt',
+		'textDocument/didOpen Xstub_stopother2.txt'],
+	       StubServerLog(otherlogfile))
+
+  job = otherserver.job
+  :%bw!
+  otherserver.stopServer()
+  WaitForJobExit(job)
+  delete(logfile)
+  delete(otherlogfile)
+enddef
+
+# ":LspServer stop" also removes the buffers of a language server that has
+# exited by itself, and the server is not started again until ":LspServer
+# start", also not for the buffers loaded meanwhile
+def g:Test_StopServer_ExitedServer()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var logfile = 'Xstub_stopexited.log'
+  delete(logfile)
+  g:LspAddServer([{
+    name: 'stubstopexited',
+    filetype: 'Xstopexited',
+    path: exepath('python3'),
+    args: ['stub_lspserver.py', logfile]
+  }])
+
+  :new Xstub_stopexited.txt
+  setlocal filetype=Xstopexited
+  var bnr = bufnr()
+  var lspserver = lsp.Server()
+  assert_true(lspserver.ready)
+  var job = lspserver.job
+  job->job_stop('kill')
+  WaitForJobExit(job)
+  g:WaitForAssert(() => assert_false(lspserver.running))
+
+  :messages clear
+  :LspServer stop
+
+  assert_notmatch('Warn:\|Error:', execute('messages'))
+  assert_equal([], buf.BufLspServersGet(bnr)
+    ->filter((_, srv) => !srv->empty()))
+  assert_false(lspserver.running)
+
+  # Not started again for a buffer loaded after the stop
+  :new Xstub_stopexited2.txt
+  setlocal filetype=Xstopexited
+  var bnr2 = bufnr()
+  assert_false(lspserver.running)
+  assert_equal([], buf.BufLspServersGet(bnr2)
+    ->filter((_, srv) => !srv->empty()))
+
+  :LspServer start
+  var newServer = lsp.Server()
+  g:WaitForAssert(() => assert_true(newServer->get('ready', false)))
+  for b in [bnr, bnr2]
+    assert_equal([newServer.id],
+		 buf.BufLspServersGet(b)->mapnew((_, srv) => srv.id))
+  endfor
+
+  job = newServer.job
+  :LspServer stop
+  WaitForJobExit(job)
+
+  :%bw!
+  delete(logfile)
+enddef
+
+# ":LspServer restart" attaches the buffers of the language server to the
+# restarted server, also the ones with another file type
+def g:Test_RestartServer_BuffersOfOtherFiletype()
+  if exepath('python3')->empty()
+    return
+  endif
+
+  var logfile = 'Xstub_restartft.log'
+  delete(logfile)
+
+  g:LspAddServer([{
+    name: 'stubrestartft',
+    filetype: ['Xrestartfta', 'Xrestartftb'],
+    path: exepath('python3'),
+    args: ['stub_lspserver.py', logfile, '--sync']
+  }])
+
+  :new Xstub_restartftb.txt
+  setlocal filetype=Xrestartftb
+  var bnrb = bufnr()
+  :new Xstub_restartfta.txt
+  setlocal filetype=Xrestartfta
+
+  var lspserver = lsp.Server()
+  assert_true(lspserver.ready)
+  var job = lspserver.job
+
+  :messages clear
+  :LspServer restart
+
+  assert_equal(0, WaitForJobExit(job))
+  sleep 100m
+
+  assert_true(lspserver.ready)
+  assert_notmatch('Warn:\|Error:', execute('messages'))
+  assert_equal([lspserver.id],
+	       buf.BufLspServersGet(bnrb)->mapnew((_, srv) => srv.id))
+
+  # The buffers are closed in any order
+  var log = StubServerLog(logfile)
+  assert_equal(['textDocument/didClose Xstub_restartfta.txt',
+		'textDocument/didClose Xstub_restartftb.txt'],
+	       log->remove(4, 5)->sort())
+  assert_equal(['initialize', 'initialized',
+		'textDocument/didOpen Xstub_restartftb.txt',
+		'textDocument/didOpen Xstub_restartfta.txt',
+		'shutdown', 'exit',
+		'initialize', 'initialized',
+		'textDocument/didOpen Xstub_restartfta.txt',
+		'textDocument/didOpen Xstub_restartftb.txt'], log)
+
+  job = lspserver.job
+  :LspServer stop
+  WaitForJobExit(job)
+
+  :%bw!
+  delete(logfile)
+enddef
+
 # Only here to because the test runner needs it
 def g:StartLangServer(): bool
   return true
