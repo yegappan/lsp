@@ -727,14 +727,13 @@ def ClearCompletionPreviewContents()
     return
   endif
 
-  try
+  if empty(&previewpopup)
     :wincmd P
     :setlocal modifiable
     bufnr()->deletebufline(1, '$')
     :setlocal nomodifiable
     :wincmd p
-  catch /E441/ # No preview window
-  endtry
+  endif
 enddef
 
 # Process the completion documentation
@@ -807,7 +806,7 @@ def ShowCompletionDocumentation(cItem: any)
     id->popup_show()
   else
     # &omnifunc with &completeopt =~ 'preview'
-    try
+    if empty(&previewpopup)
       :wincmd P
       :setlocal modifiable
       bufnr()->deletebufline(1, '$')
@@ -816,8 +815,7 @@ def ShowCompletionDocumentation(cItem: any)
       exe $'setlocal ft={infoKind}'
       exe 'resize ' .. min([line('$') + 1, &previewheight])
       :wincmd p
-    catch /E441/ # No preview window
-    endtry
+    endif
   endif
 enddef
 
@@ -1005,13 +1003,12 @@ def LspCompleteConfigurePopup()
 enddef
 
 def LspSetPreviewFileType(timer_id: number)
-  try
+  if empty(&previewpopup)
     :wincmd P
     setlocal modifiable
     setlocal ft=lspgfm
     :wincmd p
-  catch /E441/
-  endtry
+  endif
 enddef
 
 # If the completion popup documentation window displays "markdown" content,
@@ -1041,10 +1038,9 @@ def LspSetPopupFileType()
 enddef
 
 def ClosePreviewWindow()
-  try
+  if empty(&previewpopup)
     :pclose
-  catch /E441/ # No preview window
-  endtry
+  endif
 enddef
 
 # complete done handler (LSP server-initiated actions after completion)

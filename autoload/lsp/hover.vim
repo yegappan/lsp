@@ -338,10 +338,12 @@ def HoverWinFilterKey(hoverWin: number, key: string): bool
     win_execute(hoverWin, $'normal! {key}')
     keyHandled = true
   elseif key == 'K'
-    execute 'pbuffer' hoverWin->winbufnr()
-    wincmd P
-    setlocal buftype=nofile bufhidden=delete nolist
-    hoverWin->popup_close()
+    if empty(&previewpopup)
+      execute 'pbuffer' hoverWin->winbufnr()
+      wincmd P
+      setlocal buftype=nofile bufhidden=delete nolist
+      hoverWin->popup_close()
+    endif
     keyHandled = true
   elseif key == "\<Esc>"
     hoverWin->popup_close()
