@@ -1447,7 +1447,25 @@ def CurbufGetCodeActionServersChecked(): list<dict<any>>
   return codeaction.CurbufGetCodeActionServersChecked()
 enddef
 
-export def CodeAction(line1: number, line2: number, query: string)
+# The part of the lines that :LspCodeAction asks about, as the [start, end]
+# character indexes that lspserver's CodeActionAsync() takes.  Without a range
+# it is the cursor position, so that servers act on the code under the cursor.
+# For a characterwise visual selection it is the selected text.  Otherwise it
+# is the whole lines (an empty List).
+export def CodeActionSel(rangeCount: number, line1: number,
+			 line2: number): list<number>
+  if rangeCount == 0
+    var col = charcol('.') - 1
+    return [col, col]
+  endif
+  if visualmode() ==# 'v' && line("'<") == line1 && line("'>") == line2
+    return [charcol("'<") - 1, min([charcol("'>"), charcol([line2, '$']) - 1])]
+  endif
+  return []
+enddef
+
+export def CodeAction(line1: number, line2: number, query: string,
+		      sel: list<number> = [])
   var lspservers = CurbufGetCodeActionServersChecked()
   if lspservers->empty()
     return
@@ -1466,7 +1484,7 @@ export def CodeAction(line1: number, line2: number, query: string)
   for lspserver in lspservers
     # Fan out requests in parallel; callback merges replies into shared state.
     lspserver.codeActionAsync(fname, line1, line2, query,
-	function(codeaction.CodeActionReply, [state]))
+	function(codeaction.CodeActionReply, [state]), sel)
   endfor
 enddef
 
