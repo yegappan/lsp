@@ -60,7 +60,7 @@ augroup LspExit
 augroup END
 
 # LSP commands
-command! -nargs=? -bar -range LspCodeAction lsp.CodeAction(<line1>, <line2>, <q-args>)
+command! -nargs=? -bar -range LspCodeAction lsp.CodeAction(<line1>, <line2>, <q-args>, lsp.CodeActionSel(<range>, <line1>, <line2>))
 command! -nargs=0 -bar -range LspAutoFix lsp.AutoFix(<line1>, <line2>)
 command! -nargs=? -bar LspFixAll lsp.SourceCodeAction('source.fixAll', <q-args>)
 command! -nargs=? -bar LspOrganizeImports lsp.SourceCodeAction('source.organizeImports', <q-args>)

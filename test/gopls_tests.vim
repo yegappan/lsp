@@ -19,6 +19,42 @@ var lspServers = [{
 call LspAddServer(lspServers)
 echomsg systemlist($'{lspServers[0].path} version')
 
+# Test for :LspCodeAction applying a quickfix to a call that is followed by
+# more code on the same line.  gopls looks for the call that encloses the
+# request range, so the range must not run past the call.
+def g:Test_LspCodeAction_DeclareMissingMethod()
+  :silent! edit XcodeactionStub.go
+  sleep 200m
+  var lines =<< trim END
+    package main
+
+    type T struct{}
+
+    func (t T) Run() error {
+    	if err := t.missing(); err != nil {
+    		return err
+    	}
+    	return nil
+    }
+
+    func main() {}
+  END
+  setline(1, lines)
+  g:WaitForServerFileLoad(1)
+  cursor(6, 14)
+  :LspCodeAction Declare missing method
+  var stubLine = 0
+  for _ in range(50)
+    stubLine = search('^func (t T) missing() any {$', 'nw')
+    if stubLine > 0
+      break
+    endif
+    sleep 100m
+  endfor
+  assert_notequal(0, stubLine)
+  :%bw!
+enddef
+
 # Test for :LspGotoDefinition, :LspGotoDeclaration, etc.
 # This test also tests that multiple locations will be
 # shown in a list or popup
