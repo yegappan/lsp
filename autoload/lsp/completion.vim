@@ -842,14 +842,25 @@ def GetTriggerAttributes(lspserver: dict<any>): list<any>
   # trigger character bumps it to CompletionTriggerKind.TriggerCharacter.
   var line: string = getline('.')
   var cur_col = charcol('.')
-  if line[cur_col - 2] !~ '\k'
-    var trigChars = lspserver.completionTriggerChars
-    var trigidx = trigChars->index(line[cur_col - 2])
-    if trigidx == -1
+  # At column 1 there is no character before the cursor.  Do not index with
+  # -1, which in Vim is the last character of the line.
+  var prev_char: string = cur_col >= 2 ? line[cur_col - 2] : ''
+  if prev_char !~ '\k'
+    # Never treat whitespace as a completion trigger character.  Some
+    # servers (e.g. the native TypeScript LSP) advertise space as a trigger
+    # character for string/import completion, but return null when it is
+    # used in a member/object context.
+    if prev_char =~ '\s'
       triggerKind = -1
     else
-      triggerKind = protocol.CompletionTriggerKindTriggerCharacter
-      triggerChar = trigChars[trigidx]
+      var trigChars = lspserver.completionTriggerChars
+      var trigidx = trigChars->index(prev_char)
+      if trigidx == -1
+        triggerKind = -1
+      else
+        triggerKind = protocol.CompletionTriggerKindTriggerCharacter
+        triggerChar = trigChars[trigidx]
+      endif
     endif
   endif
   return [triggerKind, triggerChar]
