@@ -1004,6 +1004,36 @@ def g:Test_LspCodeAction()
   :%bw!
 enddef
 
+# Test for :LspCodeAction without a range.  The request range is the cursor
+# position, so clangd offers to expand the "auto" under the cursor even when
+# more code follows on the same line.
+def g:Test_LspCodeAction_CursorPosition()
+  silent! edit XLspCodeActionCursor.cpp
+  sleep 200m
+  var lines: list<string> =<< trim END
+    int f()
+    {
+	auto x = 1; return x;
+    }
+  END
+  setline(1, lines)
+  g:WaitForServerFileLoad(0)
+  cursor(3, 2)
+  # clangd 15 calls the action "Expand auto type", later versions call it
+  # "Replace with deduced type".
+  :LspCodeAction / type$
+  var expanded = 0
+  for _ in range(50)
+    expanded = search('int x = 1;', 'nw')
+    if expanded > 0
+      break
+    endif
+    sleep 100m
+  endfor
+  assert_notequal(0, expanded)
+  :%bw!
+enddef
+
 # Test for :LspCodeAction from a characterwise visual selection.  The request
 # range is the selected text, so clangd offers to extract it to a variable.
 def g:Test_LspCodeAction_VisualSelection()
