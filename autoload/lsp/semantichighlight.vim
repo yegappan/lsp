@@ -322,6 +322,12 @@ export def BufferInit(lspserver: dict<any>, bnr: number)
 	      event: 'TextChanged',
 	      group: 'LSPBufferAutocmds',
 	      cmd: $'LspUpdateSemanticHighlight({bnr})'})
+  # TextChanged is not always triggered after leaving Insert mode (it is
+  # skipped when there is typeahead), so also update when leaving Insert mode.
+  acmds->add({bufnr: bnr,
+	      event: 'InsertLeave',
+	      group: 'LSPBufferAutocmds',
+	      cmd: $'LspUpdateSemanticHighlight({bnr})'})
   acmds->add({bufnr: bnr,
 	      event: 'BufUnload',
 	      group: 'LSPBufferAutocmds',
