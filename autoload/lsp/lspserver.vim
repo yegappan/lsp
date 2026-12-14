@@ -2100,27 +2100,14 @@ def ParseCodeActionQuery(query: string): dict<any>
   return result
 enddef
 
-def GetCodeActionParams(lspserver: dict<any>, fname_arg: string, line1: number,
-			line2: number, query: string, sel: list<number>): dict<any>
+def GetCodeActionParams(lspserver: dict<any>, fname_arg: string,
+			bufRange: dict<dict<number>>, query: string): dict<any>
   # Keep request construction in one place so sync/async code action paths
   # stay behaviorally identical.
   var params: dict<any> = {}
   var fname: string = fname_arg->fnamemodify(':p')
   var bnr: number = fname_arg->bufnr()
-  # "sel" is [start, end] character indexes on line1 and line2.  Without it
-  # the request covers the whole lines.
-  var r: dict<dict<number>> = {
-    start: {
-      line: line1 - 1,
-      character: sel->empty() ? 0
-	: util.GetCharIdxWithCompChar(getline(line1), sel[0])
-    },
-    end: {
-      line: line2 - 1,
-      character: util.GetCharIdxWithCompChar(getline(line2),
-	sel->empty() ? charcol([line2, '$']) - 1 : sel[1])
-    }
-  }
+  var r = bufRange->deepcopy()
   lspserver.encodeRange(bnr, r)
   params->extend({textDocument: {uri: util.LspFileToUri(fname)}, range: r})
 
@@ -2128,7 +2115,7 @@ def GetCodeActionParams(lspserver: dict<any>, fname_arg: string, line1: number,
   # matches its own diagnostic namespace and offset encoding.
   var d: list<dict<any>> = []
   var needOffsetEncoding = lspserver.needOffsetEncoding
-  for lnum in range(line1, line2)
+  for lnum in range(bufRange.start.line + 1, bufRange.end.line + 1)
     var diagsInfo: list<dict<any>> = diag.GetDiagsByLine(bnr, lnum, lspserver)->deepcopy()
     if needOffsetEncoding
       diagsInfo->map((_, di) => {
@@ -2154,16 +2141,15 @@ enddef
 
 # Request: "textDocument/codeAction"
 # Param: CodeActionParams
-def CodeAction(lspserver: dict<any>, fname_arg: string, line1: number,
-		line2: number, query: string, sel: list<number> = [])
+def CodeAction(lspserver: dict<any>, fname_arg: string,
+		bufRange: dict<dict<number>>, query: string)
   # Check whether LSP server supports code action operation
   if !lspserver.isCodeActionProvider
     util.ErrMsg('LSP server does not support code action operation')
     return
   endif
 
-  var reqInfo = GetCodeActionParams(lspserver, fname_arg, line1, line2, query,
-				    sel)
+  var reqInfo = GetCodeActionParams(lspserver, fname_arg, bufRange, query)
   var params = reqInfo.params
 
   var reply = lspserver.rpc('textDocument/codeAction', params)
@@ -2180,9 +2166,8 @@ def CodeAction(lspserver: dict<any>, fname_arg: string, line1: number,
   codeaction.ApplyCodeAction(lspserver, reply.result, reqInfo.selectorQuery)
 enddef
 
-def CodeActionAsync(lspserver: dict<any>, fname_arg: string, line1: number,
-		    line2: number, query: string, Cbfunc: func,
-		    sel: list<number> = [])
+def CodeActionAsync(lspserver: dict<any>, fname_arg: string,
+		    bufRange: dict<dict<number>>, query: string, Cbfunc: func)
   # Mirror sync semantics for unsupported providers: callback still fires so
   # fan-out aggregators can deterministically count completions.
   if !lspserver.isCodeActionProvider
@@ -2190,8 +2175,7 @@ def CodeActionAsync(lspserver: dict<any>, fname_arg: string, line1: number,
     return
   endif
 
-  var reqInfo = GetCodeActionParams(lspserver, fname_arg, line1, line2, query,
-				    sel)
+  var reqInfo = GetCodeActionParams(lspserver, fname_arg, bufRange, query)
   var params = reqInfo.params
 
   var reqid = lspserver.rpc_a('textDocument/codeAction', params,
