@@ -2669,9 +2669,12 @@ LspDetached			A |User| autocommand fired when a buffer is
 							*LspDiagsUpdated*
 LspDiagsUpdated			A |User| autocommand invoked when new
 				diagnostics are received from the language
-				server.  This is invoked after the LSP client
-				has processed the diagnostics and updated its
-				internal diagnostics state.  The function
+				server, and when the diagnostics of a buffer
+				are removed, e.g. when it is detached from its
+				language servers.  This is invoked after the
+				LSP client has processed the diagnostics and
+				updated its internal diagnostics state.  The
+				function
 				lsp#diag#GetDiagsForBuf() can be used to get
 				all the diagnostics for a buffer.
 
