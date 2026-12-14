@@ -1447,7 +1447,13 @@ def CurbufGetCodeActionServersChecked(): list<dict<any>>
   return codeaction.CurbufGetCodeActionServersChecked()
 enddef
 
-export def CodeAction(line1: number, line2: number, query: string)
+export def CodeAction(range_args: number, line1: number, line2: number,
+		      query: string)
+  CodeActionForRange(range_args > 0 ? codeaction.LinesRange(line1, line2)
+				    : codeaction.CursorRange(), query)
+enddef
+
+def CodeActionForRange(bufRange: dict<dict<number>>, query: string)
   var lspservers = CurbufGetCodeActionServersChecked()
   if lspservers->empty()
     return
@@ -1465,7 +1471,7 @@ export def CodeAction(line1: number, line2: number, query: string)
 
   for lspserver in lspservers
     # Fan out requests in parallel; callback merges replies into shared state.
-    lspserver.codeActionAsync(fname, line1, line2, query,
+    lspserver.codeActionAsync(fname, bufRange, query,
 	function(codeaction.CodeActionReply, [state]))
   endfor
 enddef
@@ -1525,7 +1531,7 @@ export def SourceCodeAction(kind: string, queryArg: string)
   endif
   query ..= $'#{selector}'
 
-  CodeAction(1, line('$'), query)
+  CodeActionForRange(codeaction.LinesRange(1, line('$')), query)
 enddef
 
 # Code lens

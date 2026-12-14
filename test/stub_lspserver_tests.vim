@@ -58,7 +58,7 @@ def MakeCodeActionServer(name: string, actions: list<dict<any>>,
   lspserver.ready = true
   lspserver.isCodeActionProvider = true
   lspserver.featureEnabled = (_feature: string): bool => true
-  lspserver.codeActionAsync = (_, _, _, query, Cbfunc) => {
+  lspserver.codeActionAsync = (_, _, query, Cbfunc) => {
     Cbfunc(lspserver, actions->deepcopy(), query, {})
   }
   lspserver.executeCommand = (cmd: dict<any>) => {
@@ -951,6 +951,38 @@ def g:Test_ApplyCodeAction_RoutesToOriginServer_AfterBufferSwitch()
   :%bw!
 enddef
 
+# Test for the range of the request sent by :LspCodeAction
+def g:Test_LspCodeAction_RequestRange()
+  silent! edit XLspCodeActionRange.txt
+  set filetype=text
+  setline(1, ['int x = 1; int y = 2;', 'int z = 3;'])
+  var srv = MakeTestLspServer([])
+  srv.running = true
+  srv.ready = true
+  srv.isCodeActionProvider = true
+  srv.featureEnabled = (_feature: string): bool => true
+  var ranges: list<dict<any>> = []
+  srv.rpc_a = (_method, params, _Cbfunc) => {
+    ranges->add(params.range)
+    return 1
+  }
+  buf.BufLspServerSet(bufnr(), srv)
+
+  cursor(1, 5)
+  :LspCodeAction
+  :1LspCodeAction
+  :1,2LspCodeAction
+
+  assert_equal([
+    {start: {line: 0, character: 4}, end: {line: 0, character: 4}},
+    {start: {line: 0, character: 0}, end: {line: 0, character: 21}},
+    {start: {line: 0, character: 0}, end: {line: 1, character: 10}}
+  ], ranges)
+
+  buf.BufLspServerRemove(bufnr(), srv)
+  :%bw!
+enddef
+
 def g:Test_LspAutoFix_AppliesSinglePreferredAction()
   silent! edit XLspAutoFixPreferred.txt
   set filetype=text
@@ -1116,7 +1148,8 @@ def g:Test_LspAutoFix_Range_MultipleDiagnostics()
   # Each line's code action returns a preferred action for that diagnostic.
   var execCmds: list<string> = []
   var srv = MakeCodeActionServer('srv1', [], execCmds)
-  srv.codeActionAsync = (_fname, line1, _line2, _query, Cbfunc) => {
+  srv.codeActionAsync = (_fname, bufRange, _query, Cbfunc) => {
+    var line1 = bufRange.start.line + 1
     var idx = line1 - 1
     if idx >= 1 && idx <= 3
       var diagnum = idx + 1
@@ -1156,7 +1189,8 @@ def g:Test_LspAutoFix_Range_SkipNoPreferred()
 
   var execCmds: list<string> = []
   var srv = MakeCodeActionServer('srv1', [], execCmds)
-  srv.codeActionAsync = (_fname, line1, _line2, _query, Cbfunc) => {
+  srv.codeActionAsync = (_fname, bufRange, _query, Cbfunc) => {
+    var line1 = bufRange.start.line + 1
     if line1 == 1
       # No preferred for diag1
       Cbfunc(srv, [{'title': 'Not preferred', 'command': 'notpreferred'}], '', {})
@@ -1188,7 +1222,8 @@ def g:Test_LspAutoFix_Range_MultiplePreferred_ShowsMenu()
 
   var execCmds: list<string> = []
   var srv = MakeCodeActionServer('srv1', [], execCmds)
-  srv.codeActionAsync = (_fname, line1, _line2, _query, Cbfunc) => {
+  srv.codeActionAsync = (_fname, bufRange, _query, Cbfunc) => {
+    var line1 = bufRange.start.line + 1
     Cbfunc(srv, [
       {
         title: 'Preferred one',
@@ -1242,7 +1277,8 @@ def g:Test_LspAutoFix_Range_PopupDefersNextDiagnostic()
 
   var execCmds: list<string> = []
   var srv = MakeCodeActionServer('srv1', [], execCmds)
-  srv.codeActionAsync = (_fname, line1, _line2, _query, Cbfunc) => {
+  srv.codeActionAsync = (_fname, bufRange, _query, Cbfunc) => {
+    var line1 = bufRange.start.line + 1
     if line1 == 1
       Cbfunc(srv, [
         {
@@ -1306,7 +1342,8 @@ def g:Test_LspAutoFix_Range_PopupCtrlCStopsNextDiagnostic()
 
   var execCmds: list<string> = []
   var srv = MakeCodeActionServer('srv1', [], execCmds)
-  srv.codeActionAsync = (_fname, line1, _line2, _query, Cbfunc) => {
+  srv.codeActionAsync = (_fname, bufRange, _query, Cbfunc) => {
+    var line1 = bufRange.start.line + 1
     if line1 == 1
       Cbfunc(srv, [
         {
@@ -1369,7 +1406,8 @@ def g:Test_LspAutoFix_Range_PopupEscapeContinuesNextDiagnostic()
 
   var execCmds: list<string> = []
   var srv = MakeCodeActionServer('srv1', [], execCmds)
-  srv.codeActionAsync = (_fname, line1, _line2, _query, Cbfunc) => {
+  srv.codeActionAsync = (_fname, bufRange, _query, Cbfunc) => {
+    var line1 = bufRange.start.line + 1
     if line1 == 1
       Cbfunc(srv, [
         {
@@ -1431,7 +1469,8 @@ def g:Test_LspAutoFix_Range_ContinuesOnRpcError()
 
   var execCmds: list<string> = []
   var srv = MakeCodeActionServer('srv1', [], execCmds)
-  srv.codeActionAsync = (_fname, line1, _line2, _query, Cbfunc) => {
+  srv.codeActionAsync = (_fname, bufRange, _query, Cbfunc) => {
+    var line1 = bufRange.start.line + 1
     if line1 == 3
       Cbfunc(srv, [], '', {code: -32603, message: 'simulated rpc error'})
     else
@@ -1462,10 +1501,11 @@ def g:Test_LspAutoFix_Range_MultiServer_WaitsForAllReplies()
   var srvErr = MakeCodeActionServer('srvErr', [], execErr)
   var srvOk = MakeCodeActionServer('srvOk', [], execOk)
 
-  srvErr.codeActionAsync = (_fname, _line1, _line2, _query, Cbfunc) => {
+  srvErr.codeActionAsync = (_fname, _bufRange, _query, Cbfunc) => {
     Cbfunc(srvErr, [], '', {code: -32603, message: 'simulated rpc error'})
   }
-  srvOk.codeActionAsync = (_fname, line1, _line2, _query, Cbfunc) => {
+  srvOk.codeActionAsync = (_fname, bufRange, _query, Cbfunc) => {
+    var line1 = bufRange.start.line + 1
     Cbfunc(srvOk, [{
       title: 'Preferred',
       isPreferred: true,

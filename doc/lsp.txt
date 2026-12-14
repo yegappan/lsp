@@ -1108,7 +1108,7 @@ Commands to modify, rename, or format your code using the language server.
 							*:LspCodeAction*
 :LspCodeAction [query]	Request code actions from all eligible language
 			servers attached to the current buffer for the
-			current line.  If invoked with a range (for example
+			cursor position.  If invoked with a range (for example
 			from visual mode), code actions are requested for
 			that line range.
 

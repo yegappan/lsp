@@ -352,6 +352,25 @@ export def ApplyCodeAction(lspserver: dict<any>,
   NotifyApplyDone(OnDone)
 enddef
 
+export def CursorRange(): dict<dict<number>>
+  var pos = {
+    line: line('.') - 1,
+    character: util.GetCharIdxWithCompChar(getline('.'), charcol('.') - 1)
+  }
+  return {start: pos, end: pos->copy()}
+enddef
+
+export def LinesRange(line1: number, line2: number): dict<dict<number>>
+  return {
+    start: {line: line1 - 1, character: 0},
+    end: {
+      line: line2 - 1,
+      character: util.GetCharIdxWithCompChar(getline(line2),
+					     charcol([line2, '$']) - 1)
+    }
+  }
+enddef
+
 # Check if current buffer has code action capable servers that are running and
 # ready
 export def CurbufGetCodeActionServersChecked(): list<dict<any>>
@@ -441,7 +460,7 @@ export def AutoFixProcessDiag(diags: list<dict<any>>,
   var fname = state.fname
 
   for lspserver in servers
-    lspserver.codeActionAsync(fname, dline, dline, '',
+    lspserver.codeActionAsync(fname, LinesRange(dline, dline), '',
       (lsp, actions, _, rpcErr) => AutoFixDiagActionReply(lsp, actions,
 					rpcErr, diags, idx, diag, state))
   endfor
