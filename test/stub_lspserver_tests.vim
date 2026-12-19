@@ -1859,6 +1859,63 @@ def g:Test_RestartServer()
   delete(logfile)
 enddef
 
+# Test for where on-type formatting leaves the cursor after the server's edits
+def g:Test_OnTypeFormat_CursorPlacement()
+  silent! edit XOnTypeFormatCursor.txt
+  set virtualedit=onemore
+  var srv = MakeTestLspServer([])
+  srv.isDocumentOnTypeFormattingProvider = true
+  var edits: list<dict<any>>
+  def StubRpc(_method: string, _params: any, _opts: dict<any> = {}): dict<any>
+    return {result: edits->deepcopy()}
+  enddef
+  srv.rpc = StubRpc
+
+  def Insert(line: number, col: number, text: string): dict<any>
+    return {range: {start: {line: line, character: col},
+		    end: {line: line, character: col}}, newText: text}
+  enddef
+  def Replace(l1: number, c1: number, l2: number, c2: number,
+	      text: string): dict<any>
+    return {range: {start: {line: l1, character: c1},
+		    end: {line: l2, character: c2}}, newText: text}
+  enddef
+
+  # [description, lines, cursor, edits, expected lines, expected cursor]
+  var tests = [
+    ['closing bracket at the cursor', ['let v: Vec<'], [1, 12],
+     [Insert(0, 11, '>')], ['let v: Vec<>'], [1, 12]],
+    ['closing bar at the cursor, mid-line', ['f(|)'], [1, 4],
+     [Insert(0, 3, '|')], ['f(||)'], [1, 4]],
+    ['indent inserted at the cursor', ['{', '', '}'], [2, 1],
+     [Insert(1, 0, '  ')], ['{', '  ', '}'], [2, 3]],
+    ['newline and indent replaced up to the cursor', ['{', 'x', '}'], [2, 1],
+     [Replace(0, 1, 1, 0, "\n  ")], ['{', '  x', '}'], [2, 3]],
+    ['edit before the cursor', ['f(a,b)'], [1, 6],
+     [Replace(0, 3, 0, 4, ', ')], ['f(a, b)'], [1, 7]],
+    ['line reformatted around the cursor', ['x=1;'], [1, 4],
+     [Replace(0, 0, 0, 4, 'x = 1;')], ['x = 1;'], [1, 6]],
+    ['edit after the cursor', ['let v = 1'], [1, 8],
+     [Insert(0, 9, ';')], ['let v = 1;'], [1, 8]],
+    ['lines inserted above the cursor', ['a', 'b'], [2, 1],
+     [Insert(0, 0, "x\n")], ['x', 'a', 'b'], [3, 1]],
+    ['edits before and at the cursor on one line', ['a=b<'], [1, 5],
+     [Replace(0, 1, 0, 2, ' = '), Insert(0, 4, '>')], ['a = b<>'], [1, 7]],
+  ]
+  for [desc, lines, cursorPos, serverEdits, expLines, expCursor] in tests
+    :%d _
+    setline(1, lines)
+    setcursorcharpos(cursorPos[0], cursorPos[1])
+    edits = serverEdits
+    srv.textDocOnTypeFormat('x')
+    assert_equal(expLines, getline(1, '$'), desc)
+    assert_equal(expCursor, [line('.'), charcol('.')], desc)
+  endfor
+
+  set virtualedit&
+  :%bw!
+enddef
+
 # Only here to because the test runner needs it
 def g:StartLangServer(): bool
   return true

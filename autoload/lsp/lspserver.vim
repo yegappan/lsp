@@ -1604,17 +1604,19 @@ def TextDocFormat(lspserver: dict<any>, fname: string, rangeFormat: bool,
   textedit.ApplyTextEdits(bnr, reply.result)
 enddef
 
-# Adjust 'origPos' (a decoded, 0-indexed {line, character} position) to
-# account for having applied 'edits' (also decoded, in original-document
-# order/coordinates) to the buffer.
+def IsSpace(c: string): bool
+  return [' ', "\t", "\r", "\n"]->index(c) != -1
+enddef
+
+# Return where the cursor at 'origPos' lands after 'edits' are applied.  Both
+# are decoded, 0-indexed and in original-document coordinates.
 #
-# textedit.ApplyTextEdits() does not track cursor movement.  On-type
-# formatting edits routinely insert text immediately before the just-typed
-# character (e.g. indenting the line the server just reformatted), so the
-# cursor needs to be moved past that inserted text to keep typing naturally.
-# Only edits that end at or before 'origPos' are relevant here: on-type
-# formatting edits are always local to the trigger point.
-def AdjustPositionForOnTypeEdits(origPos: dict<number>,
+# On-type formatting changes the layout around the typed character and may
+# insert text the user has not typed yet, such as a closing bracket.  The
+# cursor keeps its place among the non-whitespace characters before it: edits
+# before the cursor shift it, and an edit that touches the cursor puts it
+# before the next non-whitespace character that edit inserts.
+def AdjustPositionForOnTypeEdits(bnr: number, origPos: dict<number>,
 				 edits: list<dict<any>>): dict<number>
   var sorted = edits->copy()->sort((a, b) => {
     if a.range.start.line != b.range.start.line
@@ -1623,41 +1625,66 @@ def AdjustPositionForOnTypeEdits(origPos: dict<number>,
     return a.range.start.character - b.range.start.character
   })
 
+  # The edits applied so far shift every later line by 'lineDelta' and the
+  # rest of original line 'shiftLine' by 'charShift' characters.
   var lineDelta = 0
-  var character = origPos.character
-  var adjustedOnOrigLine = false
+  var shiftLine = -1
+  var charShift = 0
+  var MapPos = (pos: dict<number>): dict<number> => ({
+    line: pos.line + lineDelta,
+    character: pos.character + (pos.line == shiftLine ? charShift : 0)
+  })
 
   for e in sorted
     var s = e.range.start
     var en = e.range.end
-    if en.line > origPos.line
-	|| (en.line == origPos.line && en.character > origPos.character)
-      # This edit is at or after 'origPos'; on-type formatting edits are
-      # expected to precede the just-typed character.
-      continue
+    if s.line > origPos.line
+	|| (s.line == origPos.line && s.character > origPos.character)
+      break
     endif
 
-    var newTextLines = e.newText->split("\n", true)
-    lineDelta += (newTextLines->len() - 1) - (en.line - s.line)
+    var newText: string = e.newText
+    var touchesCursor = en.line > origPos.line
+	|| (en.line == origPos.line && en.character >= origPos.character)
+    if touchesCursor
+      var oldLines = bnr->getbufline(s.line + 1, origPos.line + 1)
+      oldLines[-1] = oldLines[-1]->strcharpart(0, origPos.character)
+      oldLines[0] = oldLines[0]->strcharpart(s.character)
+      var nonSpace = oldLines->join("\n")->split('\zs')
+	->filter((_, c) => !IsSpace(c))->len()
 
-    if en.line == origPos.line
-      if newTextLines->len() == 1
-	character = character - en.character + s.character +
-					newTextLines[0]->strcharlen()
-      else
-	character = character - en.character + newTextLines[-1]->strcharlen()
-      endif
-      adjustedOnOrigLine = true
+      var chars = newText->split('\zs')
+      var idx = 0
+      while idx < chars->len() && (nonSpace > 0 || IsSpace(chars[idx]))
+	if !IsSpace(chars[idx])
+	  nonSpace -= 1
+	endif
+	idx += 1
+      endwhile
+      newText = idx == 0 ? '' : chars[: idx - 1]->join('')
     endif
+
+    var newStart = MapPos(s)
+    var newLines = newText->split("\n", true)
+    var newEnd = newLines->len() == 1
+      ? {line: newStart.line,
+	 character: newStart.character + newLines[0]->strcharlen()}
+      : {line: newStart.line + newLines->len() - 1,
+	 character: newLines[-1]->strcharlen()}
+    if touchesCursor
+      return newEnd
+    endif
+
+    lineDelta += (newLines->len() - 1) - (en.line - s.line)
+    shiftLine = en.line
+    charShift = newEnd.character - en.character
   endfor
 
-  return {line: origPos.line + lineDelta,
-	  character: adjustedOnOrigLine ? character : origPos.character}
+  return MapPos(origPos)
 enddef
 
-# Request on-type formatting edits for the character just typed and apply
-# them to the buffer, then place the cursor after any inserted text so that
-# typing can continue naturally.
+# Request on-type formatting edits for the character just typed, apply them to
+# the buffer and keep the cursor at the same place in the text the user typed.
 # Request: "textDocument/onTypeFormatting"
 # Param: DocumentOnTypeFormattingParams
 def TextDocOnTypeFormat(lspserver: dict<any>, ch: string)
@@ -1702,7 +1729,7 @@ def TextDocOnTypeFormat(lspserver: dict<any>, ch: string)
     lspserver.decodePosition(bnr, origPos)
   endif
 
-  var newPos = AdjustPositionForOnTypeEdits(origPos, reply.result)
+  var newPos = AdjustPositionForOnTypeEdits(bnr, origPos, reply.result)
 
   # interface TextEdit
   # Apply each of the text edit operations
