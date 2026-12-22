@@ -665,7 +665,7 @@ def BufferInit(lspserverId: number, bnr: number): void
 
       var semanticServer = buf.BufLspServerGet(bnr, 'semanticTokens')
       if !semanticServer->empty() && serverId == semanticServer.id
-	semantichighlight.BufferInit(lspserver, bnr)
+	semantichighlight.BufferInit(lspsrv, bnr)
       endif
 
       var onTypeFormatServer = buf.BufLspServerGet(bnr, 'documentOnTypeFormatting')

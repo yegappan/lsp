@@ -634,6 +634,52 @@ def g:Test_LspAttached_AutocmdContextMultipleServers()
   :bw!
 enddef
 
+# Semantic highlighting is initialized for the semantic tokens server even when
+# another server of the buffer becomes ready last
+def g:Test_BufferInit_SemanticHighlightWithMultipleServers()
+  silent! edit XSemanticMultipleServers.txt
+  setline(1, ['multiple'])
+  var bnr = bufnr()
+  g:LspOptionsSet({semanticHighlight: true})
+
+  var semanticSrv = MakeTestLspServer([])
+  semanticSrv.running = true
+  semanticSrv.ready = true
+  semanticSrv.caps = {
+    semanticTokensProvider: {
+      legend: {tokenTypes: [], tokenModifiers: []},
+      full: true
+    }
+  }
+  capabilities.ProcessServerCaps(semanticSrv, semanticSrv.caps)
+  semanticSrv.semanticHighlightUpdate = (_) => {
+  }
+
+  var otherSrv = MakeTestLspServer([])
+  otherSrv.running = true
+  otherSrv.ready = true
+  capabilities.ProcessServerCaps(otherSrv, otherSrv.caps)
+
+  buf.BufLspServerSet(bnr, semanticSrv)
+  buf.BufLspServerSet(bnr, otherSrv)
+
+  # "otherSrv" becomes ready last
+  var sid = execute('scriptnames')->split("\n")
+    ->filter((_, line) => line =~ '[/\\]autoload[/\\]lsp[/\\]lsp\.vim$')[0]
+    ->matchstr('\d\+')
+  call(function($'<SNR>{sid}_BufferInit'), [otherSrv.id, bnr])
+
+  var semanticAcmds = autocmd_get({group: 'LSPBufferAutocmds'})
+    ->filter((_, acmd) => acmd.bufnr == bnr
+			    && acmd.cmd =~ 'Semantic')
+    ->map((_, acmd) => acmd.event)
+    ->sort()
+  assert_equal(['BufUnload', 'TextChanged'], semanticAcmds)
+
+  lsp.RemoveFile(bnr)
+  :bw!
+enddef
+
 def g:Test_LspDetached_AutocmdFiresForSingleServer()
   silent! edit XLspDetachedSingleServer.txt
   setline(1, ['single'])
