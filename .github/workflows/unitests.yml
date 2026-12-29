@@ -8,6 +8,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
+      # A failure with one Vim version should not hide the result of the other
+      fail-fast: false
       matrix:
         vim:
           - nightly
