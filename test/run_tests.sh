@@ -12,7 +12,9 @@ fi
 rm -f results.txt
 
 # --- Configuration ---
-VIM_CMD="$VIMPRG -u NONE -U NONE -i NONE --noplugin -N --not-a-term"
+# "-n": no swap files.  With a swap file left by a Vim that crashed, the next
+# run would wait for an answer to a prompt that is not visible.
+VIM_CMD="$VIMPRG -u NONE -U NONE -i NONE --noplugin -N -n --not-a-term"
 
 # Use arguments if provided, otherwise run the full suite
 ALL_TESTS=(
@@ -46,8 +48,10 @@ RunTestsInFile() {
     mv results.txt "$res_file"
   fi
 
-  if [[ ! -f "$res_file" ]]; then
-    echo "ERROR: Test results file '$res_file' not found."
+  # runner.vim creates an empty results file, and writes the results only after
+  # the last test
+  if [[ ! -s "$res_file" ]]; then
+    echo "ERROR: No test results for $testfile: Vim exited before the end of the tests."
     return 2
   fi
 
