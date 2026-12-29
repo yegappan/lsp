@@ -1470,7 +1470,12 @@ def g:Test_LspHover()
   assert_equal([], output)
   var p: list<number> = popup_list()
   assert_equal(1, p->len())
-  assert_equal(['### function `f1`  ', '', '---', '→ `int`  ', 'Parameters:  ', '- `int a`', '', '---', '```cpp', 'int f1(int a)', '```'], getbufline(winbufnr(p[0]), 1, '$'))
+  # clangd 22 and later separate the paragraphs with empty lines, the earlier
+  # versions use hard line breaks (two spaces at the end of a line).
+  var expected = clangdVerMajor > 21
+    ? ['### function `f1`', '', '---', '→ `int`', '', 'Parameters:', '', '- `int a`', '', '---', '```cpp', 'int f1(int a)', '```']
+    : ['### function `f1`  ', '', '---', '→ `int`  ', 'Parameters:  ', '- `int a`', '', '---', '```cpp', 'int f1(int a)', '```']
+  assert_equal(expected, getbufline(winbufnr(p[0]), 1, '$'))
 
   # Re-running :LspHover at the same position should replace the existing
   # hover popup, not create additional hover popups.
