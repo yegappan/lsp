@@ -2239,6 +2239,14 @@ def g:Test_LspIncomingCalls()
 enddef
 
 # Test for :LspOutline
+# Close the outline window with buffer "bnr", and handle the notification that
+# clangd sends after its reply to the symbols request.  Otherwise it arrives
+# during the next request, and Vim before 9.2.1512 can then lose the reply.
+def CloseOutline(bnr: number)
+  execute $':{bnr}bw'
+  sleep 50m
+enddef
+
 def g:Test_LspOutline()
   silent! edit XLspOutline.c
   sleep 200m
@@ -2254,7 +2262,14 @@ def g:Test_LspOutline()
   setline(1, lines)
   g:WaitForServerFileLoad(0)
   var winid = win_getid()
+  # Opening the outline window requests the symbols only once
+  g:LspOutlineUpdates = 0
+  autocmd_add([{event: 'User', pattern: 'LspOutlineUpdated',
+		cmd: 'g:LspOutlineUpdates += 1'}])
   :LspOutline
+  autocmd_delete([{event: 'User', pattern: 'LspOutlineUpdated'}])
+  assert_equal(1, g:LspOutlineUpdates)
+  assert_true(exists('#LSPOutline#BufEnter'))
   assert_equal(2, winnr('$'))
   var bnum = winbufnr(winid + 1)
   assert_equal('LSP-Outline', bufname(bnum))
@@ -2266,7 +2281,7 @@ def g:Test_LspOutline()
   # Validate default width is 20
   assert_equal(20, winwidth(winid + 1))
 
-  execute $':{bnum}bw'
+  CloseOutline(bnum)
 
   # Validate position vert botright
   g:LspOptionsSet({outlineOnRight: true})
@@ -2277,7 +2292,7 @@ def g:Test_LspOutline()
   assert_equal(['Function@', '  aFuncOutline', '  bFuncOutline'], getbufline(bnum, 4, '$'))
   assert_equal(['row', [['leaf', winid], ['leaf', winid + 2]]], winlayout())
   g:LspOptionsSet({outlineOnRight: false})
-  execute $':{bnum}bw'
+  CloseOutline(bnum)
 
   # Validate <mods> position botright (below)
   :botright LspOutline
@@ -2286,7 +2301,7 @@ def g:Test_LspOutline()
   assert_equal('LSP-Outline', bufname(bnum))
   assert_equal(['Function@', '  aFuncOutline', '  bFuncOutline'], getbufline(bnum, 4, '$'))
   assert_equal(['col', [['leaf', winid], ['leaf', winid + 3]]], winlayout())
-  execute $':{bnum}bw'
+  CloseOutline(bnum)
 
   # Validate that outlineWinSize works for LspOutline
   g:LspOptionsSet({outlineWinSize: 40})
@@ -2296,7 +2311,7 @@ def g:Test_LspOutline()
   assert_equal('LSP-Outline', bufname(bnum))
   assert_equal(['Function@', '  aFuncOutline', '  bFuncOutline'], getbufline(bnum, 4, '$'))
   assert_equal(40, winwidth(winid + 4))
-  execute $':{bnum}bw'
+  CloseOutline(bnum)
   g:LspOptionsSet({outlineWinSize: 20})
 
   # Validate that <count> works for LspOutline
@@ -2306,7 +2321,7 @@ def g:Test_LspOutline()
   assert_equal('LSP-Outline', bufname(bnum))
   assert_equal(['Function@', '  aFuncOutline', '  bFuncOutline'], getbufline(bnum, 4, '$'))
   assert_equal(37, winwidth(winid + 5))
-  execute $':{bnum}bw'
+  CloseOutline(bnum)
 
   :%bw!
 enddef
