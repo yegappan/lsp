@@ -434,13 +434,15 @@ def Open(cmdmods: string, winsize: number)
 
   SetupOutlineBufferSyntax()
 
-  SetupOutlineAutocmds()
-
   if exists('#User#LspOutlineSetup')
     :doautocmd <nomodeline> User LspOutlineSetup
   endif
 
   prevWinID->win_gotoid()
+
+  # After going back to the previous window: its BufEnter would request the
+  # symbols, which the callers of Open() do too
+  SetupOutlineAutocmds()
 enddef
 
 # vim: tabstop=8 shiftwidth=2 softtabstop=2 noexpandtab

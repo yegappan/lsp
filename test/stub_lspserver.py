@@ -2,10 +2,13 @@
 """Stub language server used to test stopping a language server.
 
 Usage: stub_lspserver.py {logfile} [--ignore-exit]
+                         [--send-on-shutdown {msgfile}]
 
 Each received message is appended to {logfile} as a line of JSON.  A
 "shutdown" request with a "params" member is rejected, like strict servers
-do.  With --ignore-exit the server exits only when stdin is closed.
+do.  With --ignore-exit the server exits only when stdin is closed.  With
+--send-on-shutdown the messages in {msgfile}, one JSON object per line, are
+sent before the reply to "shutdown".
 """
 import json
 import sys
@@ -36,6 +39,11 @@ def send_message(msg):
 def main():
     logfile = sys.argv[1]
     ignore_exit = '--ignore-exit' in sys.argv
+    late_msgs = []
+    if '--send-on-shutdown' in sys.argv:
+        msgfile = sys.argv[sys.argv.index('--send-on-shutdown') + 1]
+        with open(msgfile) as f:
+            late_msgs = [json.loads(line) for line in f if line.strip()]
     shutdown_ok = False
     while True:
         msg = read_message()
@@ -52,6 +60,8 @@ def main():
                     'code': -32602, 'message': 'Unexpected params'}})
             else:
                 shutdown_ok = True
+                for late_msg in late_msgs:
+                    send_message(late_msg)
                 send_message({'id': msg['id'], 'result': None})
         elif method == 'exit' and not ignore_exit:
             break

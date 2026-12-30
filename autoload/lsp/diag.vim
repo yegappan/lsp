@@ -181,10 +181,29 @@ def DeduplicateDiags(diags: list<dict<any>>): list<dict<any>>
   return result
 enddef
 
-# Remove the diagnostics stored for buffer "bnr"
+# Remove the diagnostics of buffer "bnr" when it is detached from its language
+# servers, with their signs and text properties.  A server that is being
+# stopped cannot clear them: its messages are ignored (see IgnoreMessagesFrom()
+# in lspserver.vim).
 export def DiagRemoveFile(bnr: number)
-  if diagsMap->has_key(bnr)
-    diagsMap->remove(bnr)
+  if !diagsMap->has_key(bnr)
+    return
+  endif
+
+  if bnr->bufloaded()
+    # Updated as if the servers had sent no diagnostics
+    diagsMap[bnr] = {sortedDiagnostics: [], serverDiagnosticsByLnum: {},
+		     serverDiagnostics: {}}
+    ProcessNewDiags(bnr)
+  else
+    # Only the signs stay when a buffer is unloaded, not the text properties.
+    # It is not loaded for this.
+    sign_unplace('LSPDiag', {buffer: bnr})
+  endif
+  diagsMap->remove(bnr)
+
+  if exists('#User#LspDiagsUpdated')
+    :doautocmd <nomodeline> User LspDiagsUpdated
   endif
 enddef
 
