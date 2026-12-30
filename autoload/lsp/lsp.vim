@@ -343,11 +343,42 @@ def StartServerByUser()
     lspserver.stoppedByUser = false
   endfor
 
-  # Add all the buffers with the current file type to the server
-  AddBuffersToLsp(ftype)
+  # Add all the loaded buffers with the file types of these servers to them,
+  # the current file type first.  ":LspServer stop" removes the buffers of all
+  # these file types.
+  var serverIds = lspservers->mapnew((_, lspserver) => lspserver.id)
+  var ftypes = [ftype] + ftypeServerMap->keys()->filter((_, ft) => ft != ftype
+    && util.Indexof(ftypeServerMap[ft], (_, lspserver) =>
+	  serverIds->index(lspserver.id) != -1) != -1)
+  for ft in ftypes
+    AddBuffersToLsp(ft)
+  endfor
 enddef
 
-# Server stop requested by the user for the file type in the current buffer
+# Remove the buffers attached to the language servers "lspservers".  Returns
+# the numbers of the removed buffers.
+def RemoveServerBuffers(lspservers: list<dict<any>>): list<number>
+  var bnrs: list<number> = []
+  for lspserver in lspservers
+    for bnr in buf.BufGetServerBufnrs(lspserver)
+      RemoveFile(bnr)
+      bnrs->add(bnr)
+    endfor
+  endfor
+  return bnrs
+enddef
+
+# Add the loaded buffers among "bnrs" to their language servers
+def AddLoadedFiles(bnrs: list<number>)
+  for bnr in bnrs
+    if bnr->bufloaded()
+      AddFile(bnr)
+    endif
+  endfor
+enddef
+
+# Server stop requested by the user for the current buffer.  Stops the
+# language servers of the current buffer, for all their buffers.
 def StopServerByUser()
   var lspservers: list<dict<any>> = buf.CurbufGetServers()->copy()
   if lspservers->empty()
@@ -355,22 +386,19 @@ def StopServerByUser()
     return
   endif
 
-  # Remove all the buffers with the same file type as the current buffer
-  var ftype: string = &filetype
-  for binfo in getbufinfo()
-    if binfo.bufnr->getbufvar('&filetype') == ftype
-      RemoveFile(binfo.bufnr)
-    endif
-  endfor
+  var bnrs = RemoveServerBuffers(lspservers)
 
-  # Stop all the servers for this file type
   for lspserver in lspservers
-    # Stop the server (if running)
+    # Stop the server (if running).  A server that exited by itself is also
+    # kept from being started again for the removed buffers.
     if lspserver.running
       lspserver.stopServer()
-      lspserver.stoppedByUser = true
     endif
+    lspserver.stoppedByUser = true
   endfor
+
+  # The removed buffers keep their other language servers
+  AddLoadedFiles(bnrs)
 enddef
 
 # Get LSP server running status for filetype "ftype"
@@ -896,11 +924,14 @@ def AddBuffersToLsp(ftype: string)
   endfor
 enddef
 
-# Start a restarted LSP server again after it has exited
-def StartStoppedServer(lspserver: dict<any>, bnr: number, ftype: string)
+# Start a restarted LSP server again after it has exited, and add to it the
+# buffers with the file type "ftype" and the buffers "bnrs" removed from it
+def StartStoppedServer(lspserver: dict<any>, bnr: number, ftype: string,
+		       bnrs: list<number>)
   lspserver.stoppedByUser = false
   lspserver.startServer(bnr->bufexists() ? bnr : bufnr())
   AddBuffersToLsp(ftype)
+  AddLoadedFiles(bnrs)
 enddef
 
 # Restart the LSP server for the current buffer
@@ -914,12 +945,7 @@ def RestartServer()
     return
   endif
 
-  # Remove all the buffers with the same file type as the current buffer
-  for binfo in getbufinfo()
-    if binfo.bufnr->getbufvar('&filetype') == ftype
-      RemoveFile(binfo.bufnr)
-    endif
-  endfor
+  var bnrs = RemoveServerBuffers(lspservers)
 
   var bnr = bufnr()
 
@@ -928,7 +954,8 @@ def RestartServer()
       # Start the server again when it has exited.  Until then keep
       # AddFile() from starting it.
       lspserver.stoppedByUser = true
-      lspserver.stopServer(function(StartStoppedServer, [lspserver, bnr, ftype]))
+      lspserver.stopServer(function(StartStoppedServer,
+				    [lspserver, bnr, ftype, bnrs]))
     else
       lspserver.stoppedByUser = false
       lspserver.startServer(bnr)
@@ -936,6 +963,8 @@ def RestartServer()
   endfor
 
   AddBuffersToLsp(ftype)
+  # The removed buffers keep their other language servers
+  AddLoadedFiles(bnrs)
 enddef
 
 # Add the LSP server for files with 'filetype' as "ftype".

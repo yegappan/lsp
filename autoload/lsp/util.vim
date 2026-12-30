@@ -391,7 +391,8 @@ export def JumpToLspLocation(location: dict<any>, cmdmods: string)
 enddef
 
 # indexof() function is not present in older Vim 9 versions.  So use this
-# function.
+# function.  In a lambda, call it as "util.Indexof(list, ...)": Vim 9.0.0000
+# does not compile "list->util.Indexof(...)" there (E1085).
 export def Indexof(list: list<any>, CallbackFn: func(number, any): bool): number
   var ix = 0
   for val in list
