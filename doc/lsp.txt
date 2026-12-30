@@ -2536,6 +2536,9 @@ is set to true, code is reformatted as you type, whenever you type one of the
 trigger characters the language server designates (for example, clangd
 reindents the current line when you press <Enter>).  This option is disabled
 by default, since it edits the buffer while you are typing.
+The cursor stays at the same place in the text you typed: when the server
+inserts text at the cursor, the cursor moves past inserted whitespace, such as
+indentation, but stays before anything else, such as a closing bracket.
 
 ==============================================================================
 							*lsp-call-hierarchy*
