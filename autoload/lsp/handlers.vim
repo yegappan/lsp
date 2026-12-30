@@ -276,7 +276,7 @@ def ProcessWorkspaceConfiguration(lspserver: dict<any>, request: dict<any>)
   endif
 
   var items = request.params.items
-  var response = items->map((_, item) => lspserver.workspaceConfigGet(item))
+  var response = items->mapnew((_, item) => lspserver.workspaceConfigGet(item))
 
   # Server expect null value if no config is given
   if response->type() == v:t_list && response->len() == 1
